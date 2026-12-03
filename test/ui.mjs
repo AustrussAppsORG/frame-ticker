@@ -493,16 +493,18 @@ check('plan found: toggle shows, report order still first',
   ['flex', 'report', 'Pack order (1 pack)']);
 check('report order unchanged', [...rows()].map(r => r.querySelector('.name').firstChild.textContent), ['L500', 'L501 (WELD)', 'N101-1']);
 click(d.querySelector('#orderBar [data-order="pack"]'));
-check('pack order: base first, then layers; frames not in the plan last',
+check('pack order: welds first, then the packs base first; frames not in the plan last',
   [...d.querySelectorAll('#frameList .pack-header, #frameList .frame-row')].map(e =>
     e.classList.contains('pack-header') ? '# ' + e.firstChild.textContent : e.querySelector('.name').firstChild.textContent.trim()),
-  ['# Pack 1', 'N101-1', 'L501 (WELD)', '# Not in the pack plan', 'L500']);
-check('each row says where it sits in the pack',
-  [...rows()].map(r => (r.querySelector('.pack-where') || {}).textContent || ''), ['Base', 'Layer 1', '']);
-check('pack heading counts what is done', d.querySelector('.pack-header .pack-meta').textContent, '0 / 2 done');
+  ['# Weld frames', 'L501 (WELD)', '# Pack 1', 'N101-1', '# Not in the pack plan', 'L500']);
+check('each row says where it sits; a weld says which pack',
+  [...rows()].map(r => (r.querySelector('.pack-where') || {}).textContent || ''), ['Pack 1 \u00b7 Layer 1', 'Base', '']);
+const head = t => [...d.querySelectorAll('#frameList .pack-header')].find(h => h.firstChild.textContent === t);
+const rowNamed = n => [...rows()].find(r => r.querySelector('.name').firstChild.textContent.trim() === n);
+check('pack heading counts what is done (its welds are counted with the welds)', head('Pack 1').querySelector('.pack-meta').textContent, '0 / 1 done');
 const pic = () => d.querySelector('#frameList .pack-picture');
 check('pack pictures under the heading: the sorter\'s Top view and End view',
-  [pic().previousElementSibling.classList.contains('pack-header'), [...pic().querySelectorAll('.sv-label')].map(e => e.textContent)],
+  [pic().previousElementSibling === head('Pack 1'), [...pic().querySelectorAll('.sv-label')].map(e => e.textContent)],
   [true, ['Top view', 'End view']]);
 const topSvg = () => pic().querySelector('svg[aria-label="Top view"]');
 check('top view draws the base and each layer frame with the sorter\'s names and colours',
@@ -514,14 +516,26 @@ check('end view: base and a two-frame layer as one bar', [...pic().querySelector
 check('a frame in the plan but not the report is faded', topSvg().querySelectorAll('.sv-other').length, 1);
 check('nothing ticked: no ✓ yet', pic().querySelectorAll('.sv-done').length, 0);
 check('arrow markers get ids of their own per pack', topSvg().querySelector('marker').id, 'sva1');
-click(rows()[0]);
+click(rowNamed('N101-1'));
 check('ticking puts a ✓ on the frame in both views', pic().querySelectorAll('.sv-done').length, 2);
 check('ticking in pack order ticks the right frame',
-  [w.eval('AppState.doneSet.has("N101-1")'), d.querySelector('.pack-header .pack-meta').textContent], [true, '1 / 2 done']);
+  [w.eval('AppState.doneSet.has("N101-1")'), head('Pack 1').querySelector('.pack-meta').textContent], [true, '1 / 1 done']);
+click(rowNamed('L501 (WELD)'));
+check('ticking a weld shows ✓ in its pack\'s picture too', [head('Weld frames').querySelector('.pack-meta').textContent, pic().querySelectorAll('.sv-done').length], ['1 / 1 done', 3]);
+click(rowNamed('L501 (WELD)'));
 check('choice remembered on this tablet', w.localStorage.getItem('fc_list_order'), 'pack');
+const order2 = w.eval(`JSON.stringify((p => [p.welds.map(e => e.key), p.notPacked, p.packs.map(x => x.frames.map(e => e.key)), p.notInPlan])(
+  packOrder(AppState.frames, { packs: [{ base: { name: 'N101-1', l: 2000, w: 1000 }, layers: [] }],
+    unpacked: [{ name: 'L500' }], weld: [{ name: 'L501 (WELD)' }] })))`);
+check('the sorter\'s weld list goes to the welds, unpacked frames to "Not in a pack"', JSON.parse(order2), [['L501'], ['L500'], [['N101-1']], []]);
+w.eval(`AppState.packPlan = packOrder(AppState.frames, { packs: [{ base: { name: 'N101-1', l: 2000, w: 1000 }, layers: [] }],
+  unpacked: [{ name: 'L500' }], weld: [{ name: 'L501 (WELD)' }] }); renderFrameList();`);
+check('order on screen: welds, then not in a pack, then the packs',
+  [...d.querySelectorAll('#frameList .pack-header')].map(e => e.firstChild.textContent), ['Weld frames', 'Not in a pack', 'Pack 1']);
+w.eval(`AppState.packPlan = packOrder(AppState.frames, ${JSON.stringify(PLAN)}); renderFrameList();`);
 $('searchInput').value = 'L50'; $('searchInput').dispatchEvent(new w.Event('input'));
 check('search still filters, packs with no match hidden',
-  [...d.querySelectorAll('#frameList .pack-header')].map(e => e.firstChild.textContent), ['Pack 1', 'Not in the pack plan']);
+  [...d.querySelectorAll('#frameList .pack-header')].map(e => e.firstChild.textContent), ['Weld frames', 'Not in the pack plan']);
 click($('btnClearSearch'));
 click(d.querySelector('#orderBar [data-order="report"]'));
 check('back to report order', [d.querySelectorAll('#frameList .pack-header').length, w.localStorage.getItem('fc_list_order')], [0, 'report']);

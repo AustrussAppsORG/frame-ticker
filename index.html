@@ -1492,8 +1492,14 @@ function packFrameName(s){
   return (m ? m[0] : t).replace(/\s+/g, '');
 }
 
-// Returns { packs: [{ n, frames: [{ key, where }] }], notPacked: [key],
-// notInPlan: [key] }, every report frame exactly once. Base first, then
+// Returns { welds: [{ key, where }], packs: [{ n, frames: [{ key, where }] }],
+// notPacked: [key], notInPlan: [key] }, every report frame exactly once.
+// Welds come first in the list (the bay's choice, as the sorter's own page
+// does): every frame the report marks WELD ("(WELD)", "- WELD") or the
+// sorter keeps in its weld list. A weld the sorter put in a pack is listed
+// with the welds, its `where` naming the pack ("Pack 10 · Base"), and the
+// pack's picture still draws it. Packs then list their other frames, base
+// first, then
 // layer 1, 2 … (bottom of the pack up; the bay's choice). A name the plan
 // lists twice takes the report's copies in report order (CA1007 #1, #2 …).
 // notPacked: in the plan but left out of every pack. notInPlan: in the
@@ -1516,12 +1522,29 @@ function packOrder(frames, content){
     (p.layers || []).forEach((l, j) => (l && l.frames || []).filter(Boolean).forEach(fr => add(fr, 'Layer ' + (j + 1))));
     if(out.length) packs.push({ n: i + 1, frames: out, src: p, keyOf });
   });
-  const notPacked = [];
+  let notPacked = [];
   [].concat(content && content.unpacked || [], content && content.oversized || []).forEach(fr => {
     const k = fr && take(fr.name); if(k) notPacked.push(k);
   });
-  const placed = new Set(packs.flatMap(p => p.frames.map(x => x.key)).concat(notPacked));
-  return { packs, notPacked, notInPlan: frames.map(f => f.key).filter(k => !placed.has(k)) };
+  const sorterWelds = [];
+  (content && content.weld || []).forEach(fr => { const k = fr && take(fr.name); if(k) sorterWelds.push(k); });
+  const placed = new Set(packs.flatMap(p => p.frames.map(x => x.key)).concat(notPacked, sorterWelds));
+  let notInPlan = frames.map(f => f.key).filter(k => !placed.has(k));
+  // Pull the welds out to the front: from the packs in pack order, then the
+  // sorter's weld list, then unpacked, then any the plan doesn't have.
+  const label = new Map(frames.map(f => [f.key, f.label || f.name]));
+  const isWeld = k => /\bWELD\b/i.test(label.get(k) || '');
+  const welds = [];
+  packs.forEach(p => {
+    p.frames.filter(e => isWeld(e.key)).forEach(e => welds.push({ key: e.key, where: 'Pack ' + p.n + ' \u00b7 ' + e.where }));
+    p.frames = p.frames.filter(e => !isWeld(e.key));
+  });
+  sorterWelds.forEach(k => welds.push({ key: k }));
+  notPacked.filter(isWeld).forEach(k => welds.push({ key: k }));
+  notInPlan.filter(isWeld).forEach(k => welds.push({ key: k }));
+  notPacked = notPacked.filter(k => !isWeld(k));
+  notInPlan = notInPlan.filter(k => !isWeld(k));
+  return { welds, packs, notPacked, notInPlan };
 }
 
 // The pack drawn the way the Frame Pack Sorter draws it on its website
@@ -2439,8 +2462,12 @@ function renderFrameList(){
       }
       rows.forEach(e => list.appendChild(frameRow(shown.get(e.key), e.where)));
     };
-    plan.packs.forEach(p => group('Pack ' + p.n, p.frames, p));
+    // Welds first, then what the sorter left out of every pack, then the
+    // packs (the bay's choice; the sorter's own page puts its weld and
+    // oversized groups before the packs too).
+    group('Weld frames', plan.welds || []);
     group('Not in a pack', plan.notPacked.map(key => ({ key })));
+    plan.packs.forEach(p => group('Pack ' + p.n, p.frames, p));
     group('Not in the pack plan', plan.notInPlan.map(key => ({ key })));
   }
   // Counts always reflect all frames, not just the filtered/visible ones.

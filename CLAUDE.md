@@ -124,9 +124,13 @@ work order, or, since some saves have no work order (W-14394), whose
 `job_num` / `job_title` / `job_sub` equal the report header's job number,
 title and section. `content.packs` is in pack order, each a `base` plus
 `layers[].frames[]`, listed base first (the bay's choice). A pack's `skipped`
-is the sorter's working list, not part of the pack; ignore it. `unpacked` /
-`oversized` show as "Not in a pack", report frames missing from the plan as
-"Not in the pack plan". Names match on the frame name the report parser
+is the sorter's working list, not part of the pack; ignore it. The list
+runs (the bay's choice, as the sorter's own page puts welds and oversized
+before the packs): **Weld frames** first, every frame the report marks WELD
+(`(WELD)`, `- WELD`) or in the sorter's `weld` list, including welds the
+sorter put in a pack (the row says "Pack 10 · Base" and the pack's picture
+still draws it); then **Not in a pack** (`unpacked` / `oversized`); then the
+packs; then report frames missing from the plan, "Not in the pack plan". Names match on the frame name the report parser
 keeps (spacing and case in the sorter's names drift). Pack numbers stay the
 sorter's own. Its source is `AustrussAppsORG/Frame-Pack-Sorter`, and the
 site that lists saved plans is `AustrussAppsORG/Pack-Helper-Database`.
