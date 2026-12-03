@@ -501,16 +501,21 @@ check('each row says where it sits in the pack',
   [...rows()].map(r => (r.querySelector('.pack-where') || {}).textContent || ''), ['Base', 'Layer 1', '']);
 check('pack heading counts what is done', d.querySelector('.pack-header .pack-meta').textContent, '0 / 2 done');
 const pic = () => d.querySelector('#frameList .pack-picture');
-check('pack picture under its heading: one panel per level',
-  [pic().previousElementSibling.classList.contains('pack-header'), [...pic().querySelectorAll('figcaption')].map(e => e.textContent)],
-  [true, ['Base', 'Layer 1']]);
-check('layer frames sit side by side along the length, base outline behind them',
-  [...pic().querySelectorAll('.pp-level')[1].querySelectorAll('rect')].map(r => r.getAttribute('class') + '@' + r.getAttribute('x')),
-  ['pp-outline@1', 'pp-todo@1.0', 'pp-other@103.0']);
-check('a frame in the plan but not the report is drawn grey with its plan name',
-  pic().querySelector('.pp-other title').textContent, 'GONE');
+check('pack pictures under the heading: the sorter\'s Top view and End view',
+  [pic().previousElementSibling.classList.contains('pack-header'), [...pic().querySelectorAll('.sv-label')].map(e => e.textContent)],
+  [true, ['Top view', 'End view']]);
+const topSvg = () => pic().querySelector('svg[aria-label="Top view"]');
+check('top view draws the base and each layer frame with the sorter\'s names and colours',
+  [[...topSvg().querySelectorAll('text')].map(t => t.textContent).filter(t => /^[A-Z]/.test(t)),
+   topSvg().querySelector('rect[fill="#9FE1CB"]') !== null, topSvg().querySelectorAll('rect[fill="#B5D4F4"]').length],
+  [['Base', 'N101-1', 'L1', 'L501 (WELD)', 'GONE'], true, 2]);
+check('end view: base and a two-frame layer as one bar', [...pic().querySelectorAll('svg[aria-label="End view"] text')].map(t => t.textContent).slice(0, 4),
+  ['N101-1', '1000mm', '900mm', '2 frames']);
+check('a frame in the plan but not the report is faded', topSvg().querySelectorAll('.sv-other').length, 1);
+check('nothing ticked: no ✓ yet', pic().querySelectorAll('.sv-done').length, 0);
+check('arrow markers get ids of their own per pack', topSvg().querySelector('marker').id, 'sva1');
 click(rows()[0]);
-check('ticking turns the frame green in the picture', pic().querySelector('.pp-level rect').getAttribute('class'), 'pp-done');
+check('ticking puts a ✓ on the frame in both views', pic().querySelectorAll('.sv-done').length, 2);
 check('ticking in pack order ticks the right frame',
   [w.eval('AppState.doneSet.has("N101-1")'), d.querySelector('.pack-header .pack-meta').textContent], [true, '1 / 2 done']);
 check('choice remembered on this tablet', w.localStorage.getItem('fc_list_order'), 'pack');

@@ -322,22 +322,19 @@
   .pack-header .pack-meta{font-size:13px;font-weight:700;color:var(--muted);}
   .pack-header.done .pack-meta{color:var(--good);}
   .frame-row .pack-where{font-size:12px;font-weight:700;color:var(--muted);}
-  /* Pack picture: each level from above. Not tappable (ticking is in the
-     list below it), so it can be small. */
+  /* Pack pictures: the Frame Pack Sorter's Top view and End view, its
+     colours and its light grey diagram background, side by side when
+     there's room (landscape) and stacked when there isn't (portrait), so
+     the names stay readable. Not tappable: ticking is in the list below. */
   .pack-picture{
-    display:flex;flex-wrap:wrap;gap:10px 14px;
+    display:flex;flex-wrap:wrap;gap:8px;
     padding:10px 14px 12px;background:var(--card);
     border-bottom:1px solid var(--line);
   }
-  .pp-level{margin:0;}
-  .pp-level figcaption{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:3px;}
-  .pp-level svg{display:block;overflow:visible;}
-  .pp-level rect{stroke-width:1.2;}
-  .pp-todo{fill:#fff;stroke:var(--charcoal);}
-  .pp-done{fill:#CFE8D4;stroke:var(--good);}
-  .pp-other{fill:var(--bg);stroke:var(--muted);stroke-dasharray:3 2;}
-  .pp-outline{fill:none;stroke:var(--muted);stroke-dasharray:4 3;stroke-width:1;}
-  .pp-level text{font-size:10.5px;font-weight:700;fill:var(--charcoal);text-anchor:middle;dominant-baseline:central;}
+  .sv-col{flex:1 1 440px;min-width:0;display:flex;flex-direction:column;}
+  .sv-svg{flex:1;background:#f5f5f3;border-radius:6px;overflow:hidden;display:flex;align-items:center;}
+  .sv-svg svg{display:block;width:100%;height:auto;}
+  .sv-label{text-align:center;font-size:11px;font-weight:700;color:var(--muted);margin-top:6px;letter-spacing:.3px;text-transform:uppercase;}
   .frame-row{
     display:flex;align-items:center;gap:14px;
     background:var(--card);
@@ -1508,32 +1505,16 @@ function packOrder(frames, content){
   const packs = [];
   // n stays the Pack Sorter's own pack number even if a pack ends up empty
   // here, so "Pack 3" means the same pack on the floor as on the sorter.
-  // Each pack also gets `levels` for its picture (packPictureSvg): every
-  // frame's footprint in mm, seen from above. The save gives sizes (l, w,
-  // already turned when `swapped`) but positions only for hand-placed layers
-  // (`pos`, [along l, along w]). Otherwise a layer's frames sit side by side
-  // along the length, or across the width when the layer is `stacked`: that
-  // is how the sorter adds up totalL / totalW.
+  // Each pack also keeps the sorter's own saved pack (`src`) for its
+  // pictures (sorterPackPictures), and `keyOf`: which report frame each of
+  // the sorter's frame entries became, so the pictures can show ticks.
   (content && content.packs || []).forEach((p, i) => {
     const out = [];
-    const levels = [];
-    const add = (fr, where) => { const k = fr && take(fr.name); if(k) out.push({ key: k, where }); return k; };
-    const box = (fr, k, x, y) => ({ key: k, name: fr.name, x, y, l: +fr.l || 0, w: +fr.w || 0 });
-    if(p.base) levels.push({ where: 'Base', items: [box(p.base, add(p.base, 'Base'), 0, 0)] });
-    (p.layers || []).forEach((l, j) => {
-      const where = 'Layer ' + (j + 1);
-      let along = 0;
-      const items = (l.frames || []).filter(Boolean).map(fr => {
-        const k = add(fr, where);
-        const at = l.pos && l.pos[fr.name];
-        if(at) return box(fr, k, +at[0] || 0, +at[1] || 0);
-        const b = l.stacked ? box(fr, k, 0, along) : box(fr, k, along, 0);
-        along += l.stacked ? b.w : b.l;
-        return b;
-      });
-      if(items.length) levels.push({ where, items });
-    });
-    if(out.length) packs.push({ n: i + 1, frames: out, levels });
+    const keyOf = new Map();
+    const add = (fr, where) => { const k = fr && take(fr.name); if(k){ out.push({ key: k, where }); keyOf.set(fr, k); } };
+    if(p.base) add(p.base, 'Base');
+    (p.layers || []).forEach((l, j) => (l && l.frames || []).filter(Boolean).forEach(fr => add(fr, 'Layer ' + (j + 1))));
+    if(out.length) packs.push({ n: i + 1, frames: out, src: p, keyOf });
   });
   const notPacked = [];
   [].concat(content && content.unpacked || [], content && content.oversized || []).forEach(fr => {
@@ -1543,54 +1524,219 @@ function packOrder(frames, content){
   return { packs, notPacked, notInPlan: frames.map(f => f.key).filter(k => !placed.has(k)) };
 }
 
-// The pack drawn from above, one small panel per level (Base, Layer 1 …),
-// all at one scale so the levels compare. The dashed outline in each layer
-// panel is the base, to show how the layer sits on it. Ticked frames are
-// green. labelOf(key) gives the report's name for a frame; a frame in the
-// plan but not the report (key null) is drawn grey with the sorter's name.
-// Returns an HTML string; no DOM, so the tests can check it.
-function packPictureSvg(pack, doneSet, labelOf){
-  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c]);
-  // Drawn with the pack's long side across, so a tall, narrow pack doesn't
-  // shrink to a sliver: turn every box when the width is the longer side.
-  const raw = pack.levels.flatMap(lv => lv.items);
-  const turn = Math.max(...raw.map(b => b.y + b.w)) > Math.max(...raw.map(b => b.x + b.l));
-  const levels = !turn ? pack.levels : pack.levels.map(lv => Object.assign({}, lv, {
-    items: lv.items.map(b => Object.assign({}, b, { x: b.y, y: b.x, l: b.w, w: b.l }))
-  }));
-  const all = levels.flatMap(lv => lv.items);
-  const maxL = Math.max(1, ...all.map(b => b.x + b.l));
-  const maxW = Math.max(1, ...all.map(b => b.y + b.w));
-  const sc = Math.min(170 / maxL, 130 / maxW);   // panel at most 170 x 130 px
-  const W = Math.round(maxL * sc) + 2, H = Math.round(maxW * sc) + 2;
-  const base = levels[0] && levels[0].where === 'Base' ? levels[0].items[0] : null;
-  const panel = lv => {
-    let g = '';
-    if(base && lv.where !== 'Base'){
-      g += '<rect class="pp-outline" x="1" y="1" width="' + (base.l * sc).toFixed(1) +
-        '" height="' + (base.w * sc).toFixed(1) + '"/>';
+// The pack drawn the way the Frame Pack Sorter draws it on its website
+// (AustrussAppsORG/Frame-Pack-Sorter: renderVis2D and renderVis3D, its "Both"
+// view): a Top view, each level a band from the base at the bottom up, and an
+// End view, looking at the end of the pack. Ported as close to line for line
+// as possible, same sizes and colours, so the bay sees the same picture in
+// both apps. Our additions: ticked frames get a dark green outline and a ✓,
+// and frames the sorter has that this report doesn't are faded. The sorter's
+// interactive 3D view isn't ported (it needs three.js and WebGL).
+// mark(fr) is 'done', 'todo' or 'other' for one of the sorter's frame
+// entries; uid keeps each pack's arrow-marker ids apart. HTML string, no DOM.
+const SV_DONE = '#1B5E20';
+function sorterEsc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]); }
+function sorterLayers(pack){ return (pack.layers || []).filter(l => l && (l.frames || []).length); }
+function sorterLayerLen(l){ return l.totalL || l.totalW || (l.frames || []).reduce((s, f) => s + (+f.l || 0), 0); }
+// The sorter's layerBoxes: where each frame sits in a layer, x along the
+// pack, z across it. Hand-placed layers carry `pos`; otherwise frames run
+// end to end, or side by side across the pack when `stacked`.
+function sorterLayerBoxes(layer){
+  if(layer.pos){
+    const out = [];
+    let end = 0;
+    layer.frames.forEach(f => { const p = layer.pos[f.name]; if(p){ out.push({ f, x: p[0], z: p[1] }); end = Math.max(end, p[0] + f.l); } });
+    layer.frames.forEach(f => { if(!layer.pos[f.name]){ out.push({ f, x: end, z: 0 }); end += f.l; } });
+    return out;
+  }
+  let x = 0, z = 0;
+  return layer.frames.map(f => { const b = { f, x: layer.stacked ? 0 : x, z: layer.stacked ? z : 0 }; x += f.l; z += f.w; return b; });
+}
+// Ours: outline + ✓ on a ticked frame, fade one not in this report.
+function sorterMark(state, x, y, w, h){
+  if(state === 'done'){
+    return '<rect x="' + (x + 1.5).toFixed(1) + '" y="' + (y + 1.5).toFixed(1) + '" width="' + Math.max(w - 3, 1).toFixed(1) +
+      '" height="' + Math.max(h - 3, 1).toFixed(1) + '" rx="3" fill="none" stroke="' + SV_DONE + '" stroke-width="3" class="sv-done"/>' +
+      (w >= 18 && h >= 16 ? '<text x="' + (x + 5).toFixed(1) + '" y="' + (y + 15).toFixed(1) + '" font-size="14" fill="' + SV_DONE +
+      '" font-weight="800" font-family="sans-serif">&#10003;</text>' : '');
+  }
+  if(state === 'other'){
+    return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) +
+      '" fill="#fff" opacity="0.55" class="sv-other"/>';
+  }
+  return '';
+}
+
+function sorterTopView(pack, mark, uid){
+  const esc = sorterEsc, layers = sorterLayers(pack);
+  const aH = 62, gap = 5, lc = layers.length;
+  const dimH = 20; // height reserved for dimension arrows below
+  const labelW = 38; // left margin for layer labels
+  const maxW = 860;
+  const svgH = (lc + 1) * (aH + gap) + dimH + 16;
+  const drawW = maxW - labelW;
+  const widest = Math.max(pack.base.l, ...layers.map(sorterLayerLen));
+  const sc = widest > 0 ? Math.min(drawW / widest, 1) : 1;
+  const A = 'sva' + uid, B = 'svb' + uid;
+  let r = '<defs>' +
+    '<marker id="' + A + '" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#aaa"/></marker>' +
+    '<marker id="' + B + '" markerWidth="6" markerHeight="6" refX="1" refY="3" orient="auto"><path d="M6,0 L0,3 L6,6 Z" fill="#aaa"/></marker>' +
+    '</defs>';
+  function dimArrow(x1, x2, y, label, col){
+    const ay = y + aH + 11, mx = (x1 + x2) / 2;
+    return '<line x1="' + (x1 + 2) + '" y1="' + ay + '" x2="' + (x2 - 2) + '" y2="' + ay + '" stroke="' + (col || '#aaa') + '" stroke-width="1" marker-end="url(#' + A + ')" marker-start="url(#' + B + ')"/>' +
+      '<text x="' + mx + '" y="' + (ay + 9) + '" text-anchor="middle" font-size="9" fill="' + (col || '#999') + '" font-family="sans-serif">' + label + '</text>';
+  }
+  // BASE
+  const bw = Math.round(pack.base.l * sc);
+  const baseY = svgH - dimH - (aH + gap);
+  r += '<text x="' + (labelW - 4) + '" y="' + (baseY + aH / 2 + 4) + '" text-anchor="end" font-size="9" fill="#085041" font-family="sans-serif" font-weight="600">Base</text>';
+  r += '<rect x="' + labelW + '" y="' + baseY + '" width="' + bw + '" height="' + aH + '" rx="4" fill="#9FE1CB" stroke="#1D9E75" stroke-width="1.5"/>' +
+    '<text x="' + (labelW + bw / 2) + '" y="' + (baseY + (pack.base.swapped ? 22 : 30)) + '" text-anchor="middle" font-size="13" fill="#085041" font-family="sans-serif" font-weight="600">' + esc(pack.base.name) + '</text>' +
+    '<text x="' + (labelW + bw / 2) + '" y="' + (baseY + 45) + '" text-anchor="middle" font-size="10" fill="#1D9E75" font-family="sans-serif">' + (pack.base.swapped ? '↺ Rotated · ' : '') + pack.base.l + 'mm</text>';
+  r += sorterMark(mark(pack.base), labelW, baseY, bw, aH);
+  r += dimArrow(labelW, labelW + bw, baseY, pack.base.l + 'mm', '#1D9E75');
+  // LAYERS
+  layers.forEach((layer, li) => {
+    const y = svgH - dimH - (aH + gap) * (li + 2);
+    const layerLabel = 'L' + (li + 1);
+    if(layer.pos){
+      // Mixed layout: a true plan of the layer, the band's depth standing for the base width
+      const tc = li % 2 === 0 ? '#0C447C' : '#042C53', Wref = Math.max(pack.base.w, layer.totalW);
+      r += '<text x="' + (labelW - 4) + '" y="' + (y + aH / 2 + 4) + '" text-anchor="end" font-size="9" fill="' + tc + '" font-family="sans-serif" font-weight="600">' + layerLabel + '</text>';
+      r += '<rect x="' + labelW + '" y="' + y + '" width="' + Math.round(pack.base.l * sc) + '" height="' + aH + '" rx="3" fill="none" stroke="#ccc" stroke-dasharray="4,3"/>';
+      sorterLayerBoxes(layer).forEach((b, k) => {
+        const bx = labelW + b.x * sc, by = y + b.z / Wref * aH, bw2 = b.f.l * sc, bh = b.f.w / Wref * aH;
+        r += '<rect x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + Math.max(bw2 - 2, 2).toFixed(1) + '" height="' + Math.max(bh - 1, 2).toFixed(1) + '" rx="3" fill="' + ((li + k) % 2 === 0 ? '#B5D4F4' : '#85B7EB') + '" stroke="#378ADD" stroke-width="1"/>';
+        if(bh >= 11 && bw2 >= 30) r += '<text x="' + (bx + bw2 / 2).toFixed(1) + '" y="' + (by + bh / 2 + 4).toFixed(1) + '" text-anchor="middle" font-size="' + (bh < 18 ? 9 : 11) + '" fill="' + tc + '" font-weight="600" font-family="sans-serif">' + esc(b.f.name) + '</text>';
+        r += sorterMark(mark(b.f), bx, by, Math.max(bw2 - 2, 2), Math.max(bh - 1, 2));
+      });
+      r += dimArrow(labelW, labelW + Math.round(layer.totalL * sc), y, layer.totalL + 'mm', '#378ADD');
+    } else if(layer.stacked){
+      const fw = Math.round(sorterLayerLen(layer) * sc), fill = '#EDE9FE', stroke = '#7C3AED', tc = '#4C1D95';
+      r += '<text x="' + (labelW - 4) + '" y="' + (y + aH / 2 + 4) + '" text-anchor="end" font-size="9" fill="' + tc + '" font-family="sans-serif" font-weight="600">' + layerLabel + '</text>';
+      r += '<rect x="' + labelW + '" y="' + y + '" width="' + Math.max(fw - 2, 2) + '" height="' + aH + '" rx="4" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.5" stroke-dasharray="4,3"/>' +
+        '<text x="' + (labelW + fw / 2) + '" y="' + (y + 24) + '" text-anchor="middle" font-size="12" fill="' + tc + '" font-weight="bold" font-family="sans-serif">' + layer.frames.map(f => esc(f.name)).join(' + ') + '</text>' +
+        '<text x="' + (labelW + fw / 2) + '" y="' + (y + 40) + '" text-anchor="middle" font-size="10" fill="' + tc + '" font-style="italic" font-family="sans-serif">↕ height stacked · ' + layer.totalW + 'mm high · ' + sorterLayerLen(layer) + 'mm long</text>';
+      // Ours: a stacked layer is one band, so it shows ✓ only once all of it is done.
+      const states = layer.frames.map(mark);
+      r += sorterMark(states.every(t => t === 'done') ? 'done' : states.every(t => t === 'other') ? 'other' : 'todo', labelW, y, Math.max(fw - 2, 2), aH);
+      r += dimArrow(labelW, labelW + fw, y, sorterLayerLen(layer) + 'mm', tc);
+    } else {
+      let x = labelW;
+      // In the order they're laid, so staggered joints show where they really are
+      r += '<text x="' + (labelW - 4) + '" y="' + (y + aH / 2 + 4) + '" text-anchor="end" font-size="9" fill="' + (li % 2 === 0 ? '#0C447C' : '#042C53') + '" font-family="sans-serif" font-weight="600">' + layerLabel + '</text>';
+      layer.frames.forEach(f => {
+        const fw = Math.round(f.l * sc), fill = li % 2 === 0 ? '#B5D4F4' : '#85B7EB', tc = li % 2 === 0 ? '#0C447C' : '#042C53';
+        r += '<rect x="' + x + '" y="' + y + '" width="' + Math.max(fw - 2, 2) + '" height="' + aH + '" rx="4" fill="' + fill + '" stroke="#378ADD" stroke-width="1"/>' +
+          '<text x="' + (x + fw / 2) + '" y="' + (y + (f.swapped ? 21 : 29)) + '" text-anchor="middle" font-size="12" fill="' + tc + '" font-weight="600" font-family="sans-serif">' + esc(f.name) + '</text>' +
+          '<text x="' + (x + fw / 2) + '" y="' + (y + 44) + '" text-anchor="middle" font-size="10" fill="' + tc + '" font-family="sans-serif">' + (f.swapped ? '↺ Rotated · ' : '') + f.l + 'mm</text>';
+        r += sorterMark(mark(f), x, y, Math.max(fw - 2, 2), aH);
+        r += dimArrow(x, x + fw, y, f.l + 'mm', '#378ADD');
+        x += fw;
+      });
     }
-    lv.items.forEach(b => {
-      const x = 1 + b.x * sc, y = 1 + b.y * sc, w = Math.max(b.l * sc, 1.5), h = Math.max(b.w * sc, 1.5);
-      const cls = b.key == null ? 'pp-other' : doneSet.has(b.key) ? 'pp-done' : 'pp-todo';
-      const name = b.key == null ? String(b.name || '').split(/\s/)[0] : labelOf(b.key);
-      g += '<rect class="' + cls + '" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) +
-        '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '"><title>' + esc(name) + '</title></rect>';
-      // Label only where it fits, turned to run along a tall, narrow frame.
-      const need = name.length * 6.2 + 4;
-      const cx = (x + w / 2).toFixed(1), cy = (y + h / 2).toFixed(1);
-      if(w >= need && h >= 13){
-        g += '<text x="' + cx + '" y="' + cy + '">' + esc(name) + '</text>';
-      } else if(h >= need && w >= 13){
-        g += '<text x="' + cx + '" y="' + cy + '" transform="rotate(-90 ' + cx + ' ' + cy + ')">' + esc(name) + '</text>';
-      }
-    });
-    return '<figure class="pp-level"><figcaption>' + esc(lv.where) + '</figcaption>' +
-      '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="' +
-      esc(lv.where + ': ' + lv.items.map(b => b.key == null ? b.name : labelOf(b.key)).join(', ')) + '">' +
-      g + '</svg></figure>';
-  };
-  return '<div class="pack-picture">' + levels.map(panel).join('') + '</div>';
+  });
+  return '<svg viewBox="0 0 ' + maxW + ' ' + svgH + '" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Top view">' + r + '</svg>';
+}
+
+function sorterEndView(pack, mark, uid){
+  // FLAT 2D ELEVATION — looking straight at the end of the pack (the sorter's
+  // renderVis3D). Bar width = frame height (W), base fills the full width;
+  // one band per level, base at the bottom.
+  const esc = sorterEsc, layers = sorterLayers(pack);
+  const baseW = pack.base.w;
+  const maxBarW = 600;
+  const scW = maxBarW / baseW;
+  const barH = 46, gap = 4;
+  const marginL = 56, marginR = 20, marginT = 16, marginB = 36;
+  const items = [];
+  items.push({ isBase: true, w: baseW, col: 0, frames: [pack.base] });
+  layers.forEach((layer, li) => {
+    if(layer.stacked){
+      items.push({ stacked: true, w: layer.frames.reduce((s, f) => s + f.w, 0), col: 'stack', frames: layer.frames });
+    } else {
+      items.push({ sidebyside: true, w: layer.pos ? layer.totalW : Math.max(...layer.frames.map(f => f.w)), col: 1 + (li % 2), frames: layer.frames });
+    }
+  });
+  const totalSlabs = items.length;
+  const svgW = maxBarW + marginL + marginR;
+  const svgH = totalSlabs * (barH + gap) - gap + marginT + marginB;
+  const SC = [
+    { fill:'#9FE1CB', stroke:'#1D9E75', tc:'#085041' }, // base
+    { fill:'#B5D4F4', stroke:'#2F78CC', tc:'#0C3E78' }, // side-by-side alt A
+    { fill:'#93C5FD', stroke:'#1D64C0', tc:'#022050' }  // side-by-side alt B
+  ];
+  const STC = { fill:'#EDE9FE', stroke:'#7C3AED', tc:'#4C1D95' };
+  function txt(x, y, s, fill, size, anchor, bold, italic){
+    return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" font-size="' + size + '" fill="' + fill +
+      '" font-family="sans-serif" text-anchor="' + (anchor || 'middle') + '"' +
+      (bold ? ' font-weight="600"' : '') + (italic ? ' font-style="italic"' : '') + '>' + s + '</text>';
+  }
+  const A = 'sea' + uid, B = 'seb' + uid;
+  let r = '<defs>' +
+    '<marker id="' + A + '" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#999"/></marker>' +
+    '<marker id="' + B + '" markerWidth="6" markerHeight="6" refX="1" refY="3" orient="auto"><path d="M6,0 L0,3 L6,6 Z" fill="#999"/></marker>' +
+    '</defs>';
+  // Ghost outline at full base width behind everything, for proportion reference
+  const stackPxH = totalSlabs * (barH + gap) - gap;
+  const ghostX = marginL, ghostY = marginT;
+  r += '<rect x="' + ghostX + '" y="' + ghostY + '" width="' + maxBarW + '" height="' + stackPxH + '" fill="none" stroke="#ddd" stroke-width="1" stroke-dasharray="5,4"/>';
+  let y = ghostY + stackPxH - barH;
+  items.forEach(item => {
+    const wPx = item.w * scW;
+    const x = marginL;
+    const c = item.stacked ? STC : SC[item.col] || SC[1];
+    if(item.stacked){
+      let subX = x;
+      item.frames.forEach((f, fi) => {
+        const fw = f.w * scW;
+        r += '<rect x="' + subX.toFixed(1) + '" y="' + y + '" width="' + fw.toFixed(1) + '" height="' + barH + '" fill="' + (fi % 2 === 0 ? '#DDD6FE' : '#C4B5FD') + '" stroke="' + c.stroke + '" stroke-width="1"/>';
+        r += txt(subX + fw / 2, y + barH / 2 - 3, esc(f.name) + (f.swapped ? ' ↺' : ''), c.tc, 9.5, 'middle', true);
+        r += txt(subX + fw / 2, y + barH / 2 + 10, f.w + 'mm', c.tc, 8, 'middle', false);
+        r += sorterMark(mark(f), subX, y, fw, barH);
+        subX += fw;
+      });
+      r += '<rect x="' + x + '" y="' + y + '" width="' + wPx.toFixed(1) + '" height="' + barH + '" fill="none" stroke="' + c.stroke + '" stroke-width="1.5" stroke-dasharray="5,3"/>';
+    } else if(item.isBase || item.frames.length <= 1){
+      r += '<rect x="' + x + '" y="' + y + '" width="' + wPx.toFixed(1) + '" height="' + barH + '" fill="' + c.fill + '" stroke="' + c.stroke + '" stroke-width="1.5" rx="3"/>';
+      const f0 = item.frames[0];
+      r += txt(x + wPx / 2, y + barH / 2 - 3, esc(f0.name) + (f0.swapped ? ' ↺' : ''), c.tc, 10, 'middle', true);
+      r += txt(x + wPx / 2, y + barH / 2 + 11, item.w + 'mm', c.tc, 8.5, 'middle', false);
+      r += sorterMark(mark(f0), x, y, wPx, barH);
+    } else {
+      // Side-by-side: from the end they're all the same height — one solid bar
+      r += '<rect x="' + x + '" y="' + y + '" width="' + wPx.toFixed(1) + '" height="' + barH + '" fill="' + c.fill + '" stroke="' + c.stroke + '" stroke-width="1.5" rx="3"/>';
+      r += txt(x + wPx / 2, y + barH / 2 - 3, item.w + 'mm', c.tc, 10, 'middle', true);
+      r += txt(x + wPx / 2, y + barH / 2 + 11, item.frames.length + ' frames', c.tc, 8, 'middle', false);
+      const states = item.frames.map(mark);
+      r += sorterMark(states.every(t => t === 'done') ? 'done' : 'todo', x, y, wPx, barH);
+    }
+    y -= (barH + gap);
+  });
+  // Total height dimension arrow (left side)
+  const a0y = ghostY + stackPxH, a1y = ghostY;
+  const ax = marginL - 14;
+  r += '<line x1="' + ax + '" y1="' + a0y + '" x2="' + ax + '" y2="' + a1y + '" stroke="#aaa" stroke-width="1" marker-end="url(#' + A + ')" marker-start="url(#' + B + ')"/>';
+  r += txt(ax - 14, (a0y + a1y) / 2 + 3, baseW + 'mm', '#888', 9, 'middle');
+  r += '<text x="' + (ax - 14) + '" y="' + ((a0y + a1y) / 2 - 8) + '" font-size="7.5" fill="#aaa" text-anchor="middle" font-family="sans-serif">(base W)</text>';
+  // Length dimension along bottom
+  const d0x = marginL, d1x = marginL + maxBarW, dy = a0y + 18;
+  r += '<line x1="' + d0x + '" y1="' + dy + '" x2="' + d1x + '" y2="' + dy + '" stroke="#aaa" stroke-width="1" marker-end="url(#' + A + ')" marker-start="url(#' + B + ')"/>';
+  r += txt((d0x + d1x) / 2, dy + 14, pack.base.l + 'mm (length)', '#888', 9, 'middle');
+  return '<svg viewBox="0 0 ' + svgW + ' ' + (svgH + 20) + '" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="End view">' + r + '</svg>';
+}
+
+// Both views for one pack from packOrder, the sorter's "Both" layout: side by
+// side when there's room, stacked on a tablet held upright.
+function sorterPackPictures(pack, doneSet){
+  const src = pack.src;
+  if(!src || !src.base) return '';
+  const mark = fr => { const k = pack.keyOf.get(fr); return k == null ? 'other' : doneSet.has(k) ? 'done' : 'todo'; };
+  return '<div class="pack-picture">' +
+    '<div class="sv-col"><div class="sv-svg">' + sorterTopView(src, mark, pack.n) + '</div><div class="sv-label">Top view</div></div>' +
+    '<div class="sv-col"><div class="sv-svg">' + sorterEndView(src, mark, pack.n) + '</div><div class="sv-label">End view</div></div>' +
+    '</div>';
 }
 
 /* =========================================================================
@@ -2286,15 +2432,13 @@ function renderFrameList(){
       head.innerHTML = '<span>' + escapeHtml(title) + '</span><span class="pack-meta">' +
         done + ' / ' + entries.length + ' done</span>';
       list.appendChild(head);
-      if(pack && pack.levels.length){
+      if(pack && pack.src){
         const pic = document.createElement('div');
-        pic.innerHTML = packPictureSvg(pack, AppState.doneSet, labelOf);
-        list.appendChild(pic.firstChild);
+        pic.innerHTML = sorterPackPictures(pack, AppState.doneSet);
+        if(pic.firstChild) list.appendChild(pic.firstChild);
       }
       rows.forEach(e => list.appendChild(frameRow(shown.get(e.key), e.where)));
     };
-    const byKey = new Map(AppState.frames.map(f => [f.key, f]));
-    const labelOf = k => { const f = byKey.get(k); return f ? f.name + (f.copy ? ' #' + f.copy.n : '') : k; };
     plan.packs.forEach(p => group('Pack ' + p.n, p.frames, p));
     group('Not in a pack', plan.notPacked.map(key => ({ key })));
     group('Not in the pack plan', plan.notInPlan.map(key => ({ key })));
