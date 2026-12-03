@@ -351,6 +351,10 @@ on that address.
   deliberate (the pinch anchoring, the rAF batching, raw vs viewport
   coordinates). Keep them when editing nearby code.
 - Touch targets are large. This is used in a workshop, sometimes with gloves.
+- Times are always on a 12-hour clock (`clockTime`, "1:24 pm"), whatever the
+  tablet's own setting; the bay asked for it. Each session card shows Time
+  spent, Start Job to Save Progress (breaks included: the app only knows the
+  two times).
 - The design system is the Austruss palette already in the `:root` block.
   Orange `#F26B22`, charcoal `#262524`. Don't restyle.
 - Commit before any large edit so there's a clean diff to review and revert to.
