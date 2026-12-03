@@ -634,6 +634,14 @@ w.eval(`renderSessionList([
     frames_completed_count:1, linear_metres_this_session:10.5, total_frames_done:2, total_linear_metres_done:30.5 }
 ])`);
 check('one card per session', d.querySelectorAll('#modalList .session-card').length, 1);
+const srows = () => Object.fromEntries([...d.querySelectorAll('#modalList .session-card .srow')]
+  .map(r => [r.querySelector('span').textContent, r.querySelector('b').textContent]));
+check('time spent from Start Job to save', srows()['Time spent'], '2h 0m');
+check('times on a 12-hour clock', /\d:\d\d\s?(am|pm)$/i.test(srows()['Started']), true);
+w.eval(`renderSessionList([{ session_start:'2026-11-23T01:24:19Z', saved_at:'2026-11-23T01:59:50Z' }])`);
+check('under an hour shows minutes only', srows()['Time spent'], '36m');
+w.eval(`renderSessionList([{ session_start:'2026-11-23T01:24:19Z', saved_at:null }])`);
+check('no save time: a dash, not NaN', srows()['Time spent'], '\u2014');
 
 console.log('\nruntime errors: ' + (runtimeErrors.length ? runtimeErrors.join('; ') : 'none'));
 console.log(failures + ' failure(s), ' + gaps + ' known gap(s) pinned.');
