@@ -124,20 +124,30 @@ work order, or, since some saves have no work order (W-14394), whose
 `job_num` / `job_title` / `job_sub` equal the report header's job number,
 title and section. `content.packs` is in pack order, each a `base` plus
 `layers[].frames[]`, listed base first (the bay's choice). A pack's `skipped`
-is the sorter's working list, not part of the pack; ignore it. `unpacked` /
-`oversized` show as "Not in a pack", report frames missing from the plan as
-"Not in the pack plan". Names match on the frame name the report parser
+is the sorter's working list, not part of the pack; ignore it. The list
+runs (the bay's choice, as the sorter's own page puts welds and oversized
+before the packs): **Weld frames** first, every frame the report marks WELD
+(`(WELD)`, `- WELD`) or in the sorter's `weld` list, including welds the
+sorter put in a pack (the row says "Pack 10 · Base" and the pack's picture
+still draws it); then **Not in a pack** (`unpacked` / `oversized`); then the
+packs; then report frames missing from the plan, "Not in the pack plan". Names match on the frame name the report parser
 keeps (spacing and case in the sorter's names drift). Pack numbers stay the
-sorter's own. The Pack Sorter's source isn't in this org's GitHub.
+sorter's own. Its source is `AustrussAppsORG/Frame-Pack-Sorter`, and the
+site that lists saved plans is `AustrussAppsORG/Pack-Helper-Database`.
 
-Under each pack heading `packPictureSvg` draws the pack from above, one
-panel per level, ticked frames green, the base dashed behind each layer. The
-save has sizes (`l`, `w`, already turned when `swapped`) but positions only
-for hand-placed layers (`pos`: `[along l, along w]`); otherwise a layer's
-frames sit side by side along the length, or across the width when the layer
-is `stacked`, which is how the sorter adds up `totalL` / `totalW`. A pack whose
-width is its longer side is drawn turned so it isn't a sliver. It's our
-drawing from the saved numbers, not the Pack Sorter's own picture.
+Under each pack heading `sorterPackPictures` draws the pack **the way the
+Pack Sorter's website does** (the bay asked for the same pictures): its Top
+view and End view (`sorterTopView` / `sorterEndView`), ported close to line
+for line from the sorter's `renderVis2D` / `renderVis3D`, same sizes and
+colours, on its `#f5f5f3` background. Side by side when there's room,
+stacked on a tablet held upright (side by side at that width the names are
+unreadable). Our only additions: ticked frames get a dark green outline and
+a ✓ in both views (a stacked band or a multi-frame end-view bar only once all
+its frames are done), and frames in the plan but not the report are faded.
+`packOrder` keeps the sorter's own saved pack as `src` and maps each of its
+frame entries to a report key in `keyOf`. The sorter's interactive 3D view
+(three.js, WebGL) isn't ported. If Erich changes his drawings, port the
+change from `AustrussAppsORG/Frame-Pack-Sorter` the same way.
 
 RLS restricts the anon (publishable) key to select and insert. The publishable
 key is hardcoded in the HTML by design; that's what it's for. The Worker's
