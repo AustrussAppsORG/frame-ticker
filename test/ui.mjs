@@ -152,6 +152,7 @@ w.eval("Store.setWorkerUrl('https://x.workers.dev'); Store.setAppKey('k');");
 const jobs = JSON.parse(await w.eval('getWorkOrders().then(j => JSON.stringify(j))'));
 check('FRAMECAD jobs only, any status (the list decides which statuses show)', jobs.map(j => j.workOrderId), ['W-100', 'W-102']);
 check('gauge read from F_Profile, designer by name not email', [jobs[0].gauge, jobs[0].designer], ['90', 'Dee Signer']);
+check('designer\'s email kept too, to tag them in Teams', jobs[0].designerEmail, 'des@austruss.com.au');
 check('scheduled machine read by title, blank when not booked', jobs.map(j => j.machine), ['Red 90', null]);
 w.eval(`AppState.jobs = ${JSON.stringify(jobs)}; AppState.jobSearchTerm = ''; renderJobList();`);
 check('job card shows the machine with its colour, or "No machine"',
@@ -422,6 +423,39 @@ check('clearing search shows everything again', rows().length, 3);
 
 w.eval("AppState.issuesByFrame = { L501: [{ note: 'bent stud', created_at: '2026-09-01T00:00:00Z' }] }; renderFrameList();");
 check('a frame with a noted issue is flagged', d.querySelectorAll('#frameList .btn-note-issue.has-issue').length, 1);
+
+console.log('\nissues to Teams');
+w.eval("AppState.currentJob.designer = 'Kenny Au'; AppState.currentJob.designerEmail = 'kenny.au@austruss.com.au';");
+let shared = [];
+w.navigator.share = async (x) => { shared.push(x.text); };
+const callsBefore = calls.length;
+w.eval("openIssueModal(AppState.frames[2])");
+$('issueNoteInput').value = 'Stud 3 too short';
+click($('btnSubmitIssue'));
+await waitFor(() => calls.some(c => c.url.endsWith('/teams')));
+await tick(20);
+const issueCalls = calls.slice(callsBefore);
+const teamsCall = issueCalls.find(c => c.url.endsWith('/teams'));
+const teamsBody = JSON.parse(teamsCall.body);
+check('saving an issue logs it, then posts it to the Teams chat through the Worker',
+  [issueCalls.filter(c => c.method === 'POST').map(c => new URL(c.url).pathname), teamsCall.url],
+  [['/rest/v1/frame_issues', '/teams'], 'https://x.workers.dev/teams']);
+check('the post tags the job\'s designer by email, and carries the job, frame and note',
+  [teamsBody.mention, teamsBody.lines], [{ name: 'Kenny Au', email: 'kenny.au@austruss.com.au' },
+   ['Work Order: W-100', 'Frame: N101-1', 'Issue: Stud 3 too short']]);
+check('posted: nothing goes to the share sheet', shared.length, 0);
+// The Worker can't post (not updated yet, link not set): fall back to sharing.
+const liveRoute = w.fetch;
+w.fetch = async (url, opts) => String(url).endsWith('/teams') ? { ok: false, status: 404, json: async () => ({}) } : liveRoute(url, opts);
+w.eval("openIssueModal(AppState.frames[2])");
+click(d.querySelector('.btn-share-issue'));
+await waitFor(() => shared.length === 1);
+check('if Teams can\'t be reached, the text goes to the share sheet as before', shared[0].split('\n').pop(), '@Kenny Au');
+w.eval('closeModal()');
+w.fetch = liveRoute;
+delete w.navigator.share;
+w.eval("AppState.issuesByFrame = {}; renderFrameList();");
+calls.splice(callsBefore);   // later checks count POSTs from here on
 
 console.log('\nidentical frames');
 // A bridging report lists CA1007 eight times: each copy is ticked on its own.

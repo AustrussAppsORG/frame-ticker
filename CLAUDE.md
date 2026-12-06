@@ -158,6 +158,19 @@ key is hardcoded in the HTML by design; that's what it's for. The Worker's
 `APP_KEY` is **not** in the repo and must never be committed: it's entered on
 the tablet's Settings screen and lives in localStorage.
 
+**Issue notes to Teams.** Saving an issue (`frame_issues`) then posts it to
+the bay's Teams **group chat** through the Worker's `POST /teams`, tagging the
+job's designer for real (`postIssueToTeams` / `sendIssue`). Teams only makes
+a tag from its own @ picker or from a mention entity carrying the person's
+email; the old shared text's "@Kenny Au" never tagged anyone. The Designer
+column is a contact, so `designerEmail` is its `value` and `designer` its
+`displayValue`. The Worker turns `{ title, lines, mention:{name,email} }` into
+an Adaptive Card with an `msteams.entities` mention and posts it to the chat's
+Workflow link, held as the Worker secret `TEAMS_ISSUES_WEBHOOK` (never in this
+public repo: anyone with the link can post). If the post fails (route missing,
+secret not set, offline), the app falls back to the old share sheet / copy,
+so an issue always gets out. The Worker code lives in Structural-Checklist.
+
 localStorage keys are prefixed `fc_` here and `ssc_` in the structural app, so
 both can be installed on one tablet without collision.
 
