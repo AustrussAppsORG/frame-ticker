@@ -1072,6 +1072,8 @@ async function getWorkOrders(reportId, sheetId){
       workRecordUrl: cellValue(cellFor(row, 'Work Record URL')) || null,
       gauge: gaugeMatch ? gaugeMatch[1] : null,
       designer: cellDisplayValue(cellFor(row, 'Designer')) || null,
+      // The contact's email (`value`), so the Teams post can tag them.
+      designerEmail: (v => /@/.test(v) ? v : null)(String(cellValue(cellFor(row, 'Designer')) || '').trim()),
       // Which roll former the job is booked on: Red 90, Blue 90, Green 150 …
       // A picklist, so value is the display string. Often still blank.
       machine: String(cellValue(cellFor(row, 'Scheduled Machine')) || '').trim() || null
@@ -2605,6 +2607,45 @@ function buildIssueShareText(f, note, createdAt){
     (job.designer ? '\n\n@' + job.designer : '');
 }
 
+// Posts the issue to the bay's Teams group chat through the Worker's /teams
+// route, tagging the job's designer for real. Teams only makes a tag from
+// its own @ picker or from a mention the poster sends with the person's
+// email, so typed "@Kenny Au" in shared text never tagged anyone. The Worker
+// holds the chat's Workflow link as a secret (it isn't in this public repo)
+// and builds the Teams card. Resolves true when Teams took it; false on any
+// failure (Worker not updated yet, no link set, offline), and the caller
+// falls back to the share sheet so the issue still gets out.
+async function postIssueToTeams(f, note){
+  const job = AppState.currentJob || {};
+  const workerUrl = Store.getWorkerUrl();
+  if(!workerUrl) return false;
+  const name = job.designer && job.designer !== job.designerEmail ? job.designer
+    : (job.designerEmail ? job.designerEmail.split('@')[0].replace(/[._]/g, ' ') : '');
+  try{
+    const res = await fetch(workerUrl + '/teams', {
+      method: 'POST',
+      headers: { 'X-App-Key': Store.getAppKey(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: '\u26a0\ufe0f Frame Issue \u2014 ' + (job.zone || ''),
+        lines: ['Work Order: ' + (job.workOrderId || ''), 'Frame: ' + (f.label || f.name), 'Issue: ' + note],
+        mention: job.designerEmail ? { name, email: job.designerEmail } : null
+      })
+    });
+    return res.ok;
+  }catch(e){
+    return false;
+  }
+}
+
+// Post to the chat; if that can't happen, share/copy the text as before.
+async function sendIssue(f, note, createdAt){
+  if(await postIssueToTeams(f, note)){
+    toast('Posted to the Teams chat' + (AppState.currentJob && AppState.currentJob.designerEmail ? ', designer tagged' : ''), 'ok');
+    return true;
+  }
+  return shareIssueText(buildIssueShareText(f, note, createdAt));
+}
+
 async function shareIssueText(text){
   if(navigator.share){
     try{
@@ -2637,21 +2678,21 @@ function openIssueModal(f){
         '<div class="issue-item">' +
           '<div class="issue-time">' + escapeHtml(formatDateTime(i.created_at)) + '</div>' +
           '<div class="issue-note">' + escapeHtml(i.note) + '</div>' +
-          '<button class="btn outline btn-share-issue" data-idx="' + idx + '" style="min-height:36px;margin-top:6px;font-size:13px;">Share to Teams</button>' +
+          '<button class="btn outline btn-share-issue" data-idx="' + idx + '" style="min-height:36px;margin-top:6px;font-size:13px;">Send to Teams</button>' +
         '</div>'
       ).join('') + '</div>'
     : '<div class="empty" style="padding:16px 0;">No issues noted yet for this frame.</div>';
 
   listEl.innerHTML = existingHtml +
     '<textarea id="issueNoteInput" placeholder="Describe the issue..." rows="3"></textarea>' +
-    '<button class="btn" id="btnSubmitIssue" style="margin-top:10px;">Save &amp; Share to Teams</button>';
+    '<button class="btn" id="btnSubmitIssue" style="margin-top:10px;">Save &amp; Send to Teams</button>';
 
   document.getElementById('modalOverlay').classList.add('show');
 
   listEl.querySelectorAll('.btn-share-issue').forEach(btn => {
     btn.addEventListener('click', () => {
       const i = existing[parseInt(btn.dataset.idx, 10)];
-      shareIssueText(buildIssueShareText(f, i.note, i.created_at));
+      sendIssue(f, i.note, i.created_at);
     });
   });
 
@@ -2675,11 +2716,11 @@ function openIssueModal(f){
       closeModal();
       renderFrameList();
       toast('Issue saved', 'ok');
-      shareIssueText(buildIssueShareText(f, note, createdAt));
+      sendIssue(f, note, createdAt);
     }catch(e){
       toast('Could not save issue: ' + e.message, 'err');
       btn.disabled = false;
-      btn.textContent = 'Save & Share to Teams';
+      btn.textContent = 'Save & Send to Teams';
     }
   });
 }
