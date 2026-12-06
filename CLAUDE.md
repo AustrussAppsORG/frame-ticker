@@ -4,8 +4,12 @@ Single-file HTML tablet app for the Austruss LGS (light gauge steel) bay. It
 runs on Samsung tablets in Chrome, installed via Add to Home Screen so it's
 full-screen with no address bar. No build step, no framework, no bundler: the
 app is `index.html` with its CSS and JS inline, edited in place and served
-as-is by GitHub Pages from `main`. **`index.html` on `main` is the only source
-of truth**; ignore copies from anywhere else.
+as-is by GitHub Pages from `main` (root folder) at
+**https://austrussappsorg.github.io/frame-ticker/** (confirmed Dec 2026,
+after the repo moved from natnewcombe to AustrussAppsORG; tablets installed
+from the old address need re-adding from this one, with the Worker URL and
+APP_KEY entered again). **`index.html` on `main` is the only source of
+truth**; ignore copies from anywhere else.
 
 The operator opens a job, ticks off frames from the FRAMECAD detailer report
 as they're built, taps 📄 to see a frame's production drawing, and hits Save
